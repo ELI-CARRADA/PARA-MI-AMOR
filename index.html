@@ -46,7 +46,7 @@ form.onsubmit=async e=>{
  try{
  const bytes=new TextEncoder().encode(input.value)
  input.value=''
- const res=await fetch('./regalo.bin')
+ const res=await fetch('./regalo.bin?v=98187f5',{cache:'no-store'})
  if(!res.ok)throw Error()
  const data=new Uint8Array(await res.arrayBuffer())
  const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveKey'])
