@@ -63,6 +63,21 @@ form.onsubmit=async e=>{
  const frame=document.createElement('iframe')
  frame.title='Tu sorpresa'
  frame.allow='autoplay'
+ // En srcdoc, los enlaces relativos se resuelven contra la portada.
+ frame.addEventListener('load',()=>{
+   const doc=frame.contentDocument
+   if(!doc)return
+   doc.addEventListener('click',event=>{
+     const link=event.target.closest('a[href^="#"]')
+     if(!link)return
+     event.preventDefault()
+     const section=doc.getElementById(link.getAttribute('href').slice(1))
+     if(!section)return
+     section.setAttribute('tabindex','-1')
+     section.focus({preventScroll:true})
+     section.scrollIntoView({block:'start'})
+   })
+ })
  frame.srcdoc=new TextDecoder().decode(html)
  form.hidden=true
  document.body.append(frame)
