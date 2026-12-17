@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es-MX">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Una sorpresa para ti ♥</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#fff9ef,#f6d1cc);color:#66152f;text-align:center}
+form{width:min(90vw,420px);padding:50px 24px 26px;background:#fff9f0;border:1px solid #c99186;outline:1px solid #c99186;outline-offset:6px;box-shadow:0 30px 70px #660a2422}
+small{font:600 12px system-ui;letter-spacing:.23em}
+h1{font:italic 48px/1 Georgia;margin:24px 0}
+label{display:block;font:18px Georgia;margin-bottom:18px}
+input,button{width:100%;padding:15px;font:16px system-ui;border:1px solid #cca3a0;border-radius:25px;text-align:center}
+button{background:#921c3f;color:white;cursor:pointer;margin-top:14px}
+output{display:block;min-height:36px;margin-top:12px;font:14px system-ui}
+iframe{position:fixed;inset:0;border:none;width:100%;height:100%;background:#fff9f0}
+</style>
+<form autocomplete="off">
+<small>♥ &nbsp; SOLO PARA TI &nbsp; ♥</small>
+<h1>Mi amorcito</h1>
+<label for="key">Escribe la contraseña para abrir tu regalo</label>
+<input id="key" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false">
+<button>Abrir mi sorpresa ♥</button>
+<output aria-live="polite"></output>
+</form>
+<script>
+const form=document.querySelector('form'),input=document.querySelector('input')
+const button=document.querySelector('button'),msg=document.querySelector('output')
+let generation=0
+function lock(){
+ generation++
+ document.querySelector('iframe')?.remove()
+ form.hidden=false
+ input.value=''
+ button.disabled=false
+ msg.textContent=''
+}
+addEventListener('pagehide',lock)
+addEventListener('pageshow',e=>{if(e.persisted)lock()})
+form.onsubmit=async e=>{
+ e.preventDefault()
+ const id=++generation
+ button.disabled=true
+ msg.textContent='Abriendo…'
+ try{
+ const bytes=new TextEncoder().encode(input.value)
+ input.value=''
+ const res=await fetch('./regalo.bin')
+ if(!res.ok)throw Error()
+ const data=new Uint8Array(await res.arrayBuffer())
+ const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveKey'])
+ bytes.fill(0)
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:data.slice(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
+ let html
+ try{
+ html=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(16,28)},key,data.slice(28))
+ }catch{
+ if(id===generation)msg.textContent='Contraseña incorrecta. Inténtalo otra vez.'
+ return
+ }
+ if(id!==generation)return
+ const frame=document.createElement('iframe')
+ frame.title='Tu sorpresa'
+ frame.allow='autoplay'
+ frame.srcdoc=new TextDecoder().decode(html)
+ form.hidden=true
+ document.body.append(frame)
+ }catch{if(id===generation)msg.textContent='No se pudo abrir el regalo. Revisa tu conexión y vuelve a intentarlo.'}
+ finally{if(id===generation)button.disabled=false}
+}
+</script>
+</html>
