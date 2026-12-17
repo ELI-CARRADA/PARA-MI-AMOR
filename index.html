@@ -24,6 +24,7 @@ iframe{position:fixed;inset:0;border:none;width:100%;height:100%;background:#fff
 <button>Abrir mi sorpresa ♥</button>
 <output aria-live="polite"></output>
 </form>
+<script src="galeria.js"></script>
 <script>
 const form=document.querySelector('form'),input=document.querySelector('input')
 const button=document.querySelector('button'),msg=document.querySelector('output')
@@ -46,7 +47,7 @@ form.onsubmit=async e=>{
  try{
  const bytes=new TextEncoder().encode(input.value)
  input.value=''
- const res=await fetch('./regalo.bin?v=eeaa2f30ec9cd405',{cache:'no-store'})
+ const res=await fetch('./regalo.bin?v=c28066528cf54321',{cache:'no-store'})
  if(!res.ok)throw Error()
  const data=new Uint8Array(await res.arrayBuffer())
  const base=await crypto.subtle.importKey('raw',bytes,'PBKDF2',false,['deriveKey'])
@@ -78,7 +79,20 @@ form.onsubmit=async e=>{
      section.scrollIntoView({block:'start'})
    })
  })
- frame.srcdoc=new TextDecoder().decode(html)
+ let page=new TextDecoder().decode(html)
+ try{
+   const result=await fetch('./fotos.bin?v='+Date.now(),{cache:'no-store'})
+   if(!result.ok)throw Error()
+   const photos=await unpack(base,new Uint8Array(await result.arrayBuffer()))
+   page=page.replace('const photos=data.photos','const photos='+JSON.stringify(photos))
+     .replace("hero').src=photos[2]","hero').src=data.photos[2]")
+     .replace("second').src=photos[1]","second').src=data.photos[1]")
+ }catch{
+   if(id===generation)msg.textContent='No se pudo cargar la galería. Inténtalo de nuevo.'
+   return
+ }
+ if(id!==generation)return
+ frame.srcdoc=page
  form.hidden=true
  document.body.append(frame)
  }catch{if(id===generation)msg.textContent='No se pudo abrir el regalo. Revisa tu conexión y vuelve a intentarlo.'}

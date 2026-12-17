@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Administrar fotos</title>
+<style>
+*{box-sizing:border-box}body{background:#fff7ef;color:#641630;max-width:780px;margin:auto;padding:22px;font:16px/1.45 system-ui}
+h1{font:italic 38px Georgia}form{max-width:440px;margin:auto}input,button,.pick{display:block;background:white;border:1px solid #c99997;border-radius:14px;font:inherit;padding:13px;width:100%;margin:10px 0}
+button,.pick{background:#921c3f;color:white;cursor:pointer;text-align:center}
+button:disabled{opacity:.55}a{color:inherit}#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+img{width:100%;height:185px;object-fit:contain;background:#f5e2db;border-radius:10px}
+output{display:block;background:#fff7ef;position:sticky;top:0;padding:12px 0;font-weight:bold}
+small{display:block}fieldset{border:0;padding:0;margin:0}#leave{background:transparent;color:inherit}
+</style>
+<form autocomplete="off">
+<h1>Un poquito de nosotros</h1>
+<label>Contraseña del regalo<input type="password" required id="pass" autocomplete="off"></label>
+<label>Token de administrador de GitHub<input type="password" required id="token" autocomplete="off" spellcheck="false"></label>
+<small>Usa un token exclusivo de PARA-MI-AMOR con Contents en Read and write. Solo se envía a GitHub. No uses tu contraseña de GitHub.</small>
+<p><a target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=Galeria%20aniversario&amp;contents=write">Crear token en GitHub</a></p>
+<button>Administrar galería</button>
+</form>
+<output aria-live="polite"></output>
+<main hidden>
+<h1>Mis fotos</h1>
+<p>Los cambios se publican automáticamente en «Un poquito de nosotros». Las dos fotos de portada se conservan. Las versiones anteriores quedan cifradas en el historial de GitHub.</p>
+<fieldset>
+<label class="pick">＋ Agregar fotos<input type="file" multiple accept="image/*" id="files" style="display:none"></label>
+<div id="grid"></div>
+</fieldset>
+<button id="leave">Cerrar sesión</button>
+<a href="./" target="_blank" rel="noopener">Ver el regalo</a>
+</main>
+<script src="galeria.js"></script>
+<script>
+const $=s=>document.querySelector(s)
+const form=$('form'),msg=$('output'),panel=$('fieldset')
+let base,token,sha,photos=[],busy=false
+const headers=()=>({Authorization:'Bearer '+token,Accept:'application/vnd.github.raw+json'})
+function clearSession(){
+ token=base=sha=null;photos=[];form.reset();$('#grid').replaceChildren()
+ $('main').hidden=true;form.hidden=false;msg.textContent=''
+}
+addEventListener('pagehide',clearSession)
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+$('#leave').onclick=()=>location.reload()
+function render(){
+ $('#grid').replaceChildren()
+ photos.forEach((src,i)=>{
+  const item=document.createElement('div'),img=new Image(),b=document.createElement('button')
+  img.src=src;img.alt='Foto '+(i+1);img.loading='lazy'
+  b.textContent='Quitar '+(i+1);b.disabled=photos.length===1
+  b.onclick=()=>{if(confirm('¿Quitar esta foto de la galería publicada?'))save(()=>photos.filter((_,j)=>j!==i))}
+  item.append(img,b);$('#grid').append(item)
+ })
+}
+form.onsubmit=async e=>{
+ e.preventDefault()
+ $('form button').disabled=true
+ msg.textContent='Abriendo galería…'
+ try{
+  token=$('#token').value.trim()
+  const password=new TextEncoder().encode($('#pass').value)
+  form.reset()
+  base=await crypto.subtle.importKey('raw',password,'PBKDF2',false,['deriveKey'])
+  password.fill(0)
+  const r=await fetch(api+'?ref=main',{headers:headers(),cache:'no-store',redirect:'error'})
+  if(!r.ok)throw Error('GitHub rechazó el acceso. Revisa el token y el repositorio.')
+  const bytes=new Uint8Array(await r.arrayBuffer())
+  const blob=await new Blob(['blob '+bytes.length+'\0',bytes]).arrayBuffer()
+  sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1',blob)),n=>n.toString(16).padStart(2,'0')).join('')
+  photos=await unpack(base,bytes)
+  render();form.hidden=true;$('main').hidden=false
+  msg.textContent=photos.length+' fotos'
+ }catch(err){
+  clearSession()
+  msg.textContent=err.name==='OperationError'?'Contraseña del regalo incorrecta.':err.message
+ }finally{$('form button').disabled=false}
+}
+async function resize(file){
+ const img=new Image(),url=URL.createObjectURL(file)
+ try{
+  img.src=url;await img.decode()
+  const canvas=document.createElement('canvas')
+  const scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight))
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale))
+  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale))
+  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+  return canvas.toDataURL('image/jpeg',.82)
+ }finally{URL.revokeObjectURL(url)}
+}
+function encode(bytes){
+ let str=''
+ for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384))
+ return btoa(str)
+}
+async function save(change){
+ if(busy)return
+ busy=panel.disabled=$('#leave').disabled=true
+ try{
+  msg.textContent='Preparando fotos…'
+  const next=await change()
+  if(next.reduce((n,p)=>n+p.length,0)>24000000)throw Error('La galería supera 24 MB. Quita fotos o elige imágenes más pequeñas.')
+  const bytes=await pack(base,next)
+  msg.textContent='Publicando en GitHub… Mantén abierta esta página.'
+  const r=await fetch(api,{method:'PUT',redirect:'error',headers:{...headers(),Accept:'application/vnd.github+json','Content-Type':'application/json'},
+    body:JSON.stringify({message:'Actualizar galería cifrada',branch:'main',sha,content:encode(bytes)})})
+  if(r.status===409||r.status===422)throw Error('La galería cambió. Vuelve a entrar antes de editar.')
+  if(!r.ok)throw Error('GitHub no guardó los cambios ('+r.status+'). Revisa el permiso Contents de escritura.')
+  sha=(await r.json()).content.sha;photos=next;render()
+  msg.textContent='Guardado en GitHub · '+photos.length+' fotos. La página puede tardar unos minutos en actualizarse.'
+ }catch(err){msg.textContent=err.name==='EncodingError'?'Foto incompatible. Prueba con JPEG o PNG.':err.message}
+ finally{busy=panel.disabled=$('#leave').disabled=false}
+}
+$('#files').onchange=e=>{
+ const files=Array.from(e.target.files);e.target.value=''
+ if(files.length)save(async()=>{
+  const next=photos.slice()
+  for(const file of files)next.push(await resize(file))
+  return next
+ })
+}
+if(location.protocol==='file:'||location.hostname!=='eli-carrada.github.io')location.replace('https://eli-carrada.github.io/PARA-MI-AMOR/personalizar.html')
+</script>
+</html>
